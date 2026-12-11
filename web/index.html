@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lyrica — Synced Lyrics for YouTube Music</title>
+  <link rel="icon" type="image/png" href="/favicon.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Red+Hat+Mono:wght@500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <!-- Dynamic Album-Art Ambient Background -->
+  <div class="ambient-bg" aria-hidden="true">
+    <div class="blob blob-1"></div>
+    <div class="blob blob-2"></div>
+    <div class="blob blob-3"></div>
+    <div class="ambient-vignette"></div>
+  </div>
+  <canvas id="paletteCanvas" width="32" height="32" hidden></canvas>
+
+  <div class="app-shell" id="appShell">
+    <!-- Top Header -->
+    <header class="top-bar">
+      <div class="brand">
+        <span class="brand-icon"><img src="/favicon.png" alt="Lyrica" /></span>
+        <span class="brand-name">Lyrica</span>
+        <span class="sync-badge" id="syncBadge" title="Current synchronization source">
+          <span class="sync-dot"></span>
+          <span id="syncLabel">Connecting...</span>
+        </span>
+      </div>
+
+      <div class="top-actions">
+        <button class="pill-btn kinetic-launch-btn" id="btnKineticMode" title="Viral Kinetic Screensaver Mode (K)">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+          <span>Kinetic Stage</span>
+        </button>
+
+        <button class="pill-btn is-active" id="btnClassicAutoMix" title="Toggle Apple-style AutoMix transitions">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 3h5v5"/><path d="M4 20 21 3"/><path d="M21 16v5h-5"/><path d="M15 15l6 6"/><path d="M4 4l5 5"/></svg>
+          <span id="classicAutoMixText">AutoMix On</span>
+        </button>
+
+        <button class="pill-btn" id="btnSearchLyrics" title="Search or swap lyrics">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <span>Change Lyrics</span>
+        </button>
+
+        <button class="pill-btn" id="btnOverlayToggle" title="Toggle Always-on-Top Mini Overlay (Ctrl+Alt+Y)">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="13" width="18" height="8" rx="2"/><path d="M7 9V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v4"/></svg>
+          <span id="overlayBtnText">Mini Overlay</span>
+        </button>
+
+        <button class="icon-btn" id="btnOverlaySettings" title="Floating Overlay Settings">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
+        </button>
+
+        <button class="icon-btn" id="btnExtensionHelp" title="Browser Extension Setup">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12s4.477 10 10 10Z"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg>
+        </button>
+
+        <button class="icon-btn" id="btnFocusMode" title="Focus / Fullscreen Mode (F)">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Split Stage -->
+    <main class="main-stage">
+      <!-- Left: Album Art & Controls -->
+      <section class="player-pane">
+        <div class="artwork-wrap" id="artworkWrap">
+          <div class="artwork-placeholder" id="artworkPlaceholder">♪</div>
+          <img id="artworkImg" alt="Album artwork" crossorigin="anonymous" />
+        </div>
+
+        <div class="track-meta">
+          <h1 class="track-title" id="trackTitle">Nothing Playing</h1>
+          <p class="track-artist" id="trackArtist">Play a song on YouTube Music</p>
+          <p class="track-album" id="trackAlbum"></p>
+        </div>
+
+        <!-- Progress Bar -->
+        <div class="progress-block">
+          <div class="progress-bar" id="progressBar" title="Click to seek">
+            <div class="progress-fill" id="progressFill"></div>
+            <div class="progress-knob" id="progressKnob"></div>
+          </div>
+          <div class="time-row">
+            <span id="timeCurrent">0:00</span>
+            <span id="timeTotal">0:00</span>
+          </div>
+        </div>
+
+        <!-- Transport Controls -->
+        <div class="transport">
+          <button class="transport-btn skip-btn" id="btnBack10" title="Back 10 seconds (J or Shift+Left)">-10s</button>
+          <button class="transport-btn" id="btnPrev" title="Previous">
+            <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>
+          </button>
+          <button class="transport-btn play-btn" id="btnPlayPause" title="Play / Pause (Space)">
+            <svg id="iconPlay" viewBox="0 0 24 24" width="28" height="28" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+            <svg id="iconPause" viewBox="0 0 24 24" width="28" height="28" fill="currentColor" style="display:none"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+          </button>
+          <button class="transport-btn" id="btnNext" title="Next">
+            <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+          </button>
+          <button class="transport-btn skip-btn" id="btnFwd10" title="Forward 10 seconds (L or Shift+Right)">+10s</button>
+        </div>
+
+        <!-- Timing Offset Tuner -->
+        <div class="offset-pill" title="Adjust lyrics timing offset">
+          <span class="offset-label">Timing</span>
+          <button class="offset-step" id="btnOffsetMinus">-0.1s</button>
+          <span class="offset-val" id="offsetVal">0.0s</span>
+          <button class="offset-step" id="btnOffsetPlus">+0.1s</button>
+          <button class="offset-step" id="btnSnapLine1" title="Click when you hear the first lyric line (S)">Sync 1st</button>
+          <button class="offset-reset" id="btnOffsetReset" title="Reset offset">Reset</button>
+        </div>
+      </section>
+
+      <!-- Right: Synced Lyrics Stage -->
+      <section class="lyrics-pane">
+        <div class="lyrics-scroll" id="lyricsScroll">
+          <div class="lyrics-inner" id="lyricsInner">
+            <div class="lyrics-empty">
+              <div class="empty-note">♪</div>
+              <h2>Ready to Sync</h2>
+              <p>Start playing any song on <strong>YouTube Music</strong> in Chrome, Edge, or Desktop App.</p>
+            </div>
+          </div>
+        </div>
+
+        <button class="resume-sync-btn" id="btnResumeSync" style="display:none">
+          ↓ Resume Auto-Scroll
+        </button>
+
+        <div class="lyrics-footer-meta" id="lyricsFooterMeta"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Viral Kinetic Screensaver Stage (Apple Glass Theme) -->
+  <div class="kinetic-stage" id="kineticStage">
+    <!-- Subtle Studio Tonal Backdrop + Edge Aura -->
+    <div class="glass-studio-bg" aria-hidden="true"></div>
+    <div class="kinetic-edge-glow" id="kineticEdgeGlow" aria-hidden="true">
+      <canvas class="edge-glow-canvas" id="edgeGlowCanvas"></canvas>
+      <div class="edge-reactive-halo" id="edgeReactiveHalo"></div>
+      <div class="corner-glow tl" id="cornerTL"></div>
+      <div class="corner-glow tr" id="cornerTR"></div>
+      <div class="corner-glow bl" id="cornerBL"></div>
+      <div class="corner-glow br" id="cornerBR"></div>
+      <div class="edge-notch" id="kineticEdgeNotch"></div>
+    </div>
+
+    <!-- Middle Stage: Left Borderless Clock + Enlarged Centered Lyrics + Right Balance Spacer -->
+    <div class="apple-glass-stage">
+      <!-- Left-Anchored Borderless Editorial Clock -->
+      <header class="kinetic-clock lyrica-clock" id="kineticClock" aria-label="Clock">
+        <span class="clock-stem" aria-hidden="true"></span>
+
+        <span class="clock-eclipse" aria-hidden="true">
+          <span class="clock-eclipse-cut"></span>
+        </span>
+
+        <div class="clock-greeting" id="kineticGreeting">
+          <span>GOOD</span>
+          <span>MORNING</span>
+        </div>
+
+        <div class="clock-weekday" id="kineticWeekday">FRI</div>
+
+        <div class="clock-datetime">
+          <span class="clock-full-date" id="kineticDate">11 DECEMBER 2026</span>
+          <time class="clock-live-time" id="kineticTime">09:57 AM</time>
+        </div>
+
+        <span class="clock-stem" aria-hidden="true"></span>
+      </header>
+
+      <!-- Center Kinetic Word Stage -->
+      <main class="kinetic-main">
+        <div class="kinetic-canvas" id="kineticCanvas">
+          <div class="kinetic-idle">
+            <div class="kinetic-idle-word">READY</div>
+            <div class="kinetic-idle-sub">Play any song on YouTube Music</div>
+          </div>
+        </div>
+      </main>
+
+      <!-- Right balance spacer so lyrics stay centered -->
+      <div class="glass-right-spacer" aria-hidden="true"></div>
+    </div>
+
+    <!-- Bottom Slim Apple Glass Dock + Settings Popover -->
+    <footer class="lyrica-footer" id="lyricaFooter">
+      <!-- Customization Popover -->
+      <div class="lyrica-popover" id="kSettingsPopover" role="dialog" aria-label="Display and theme settings" style="display:none">
+        <div class="popover-head">
+          <div>
+            <h3>Glass Display &amp; Accent</h3>
+            <p>Lyric pill tint, timing, and layout modes</p>
+          </div>
+          <button class="popover-close" id="kClosePopover" type="button" aria-label="Close settings">✕</button>
+        </div>
+
+        <div class="popover-section">
+          <span class="popover-label">Lyric Pill Tint</span>
+          <div class="theme-dots" role="radiogroup" aria-label="Lyric pill color">
+            <button class="theme-dot is-active" data-ktheme="glass" style="--swatch:#F5F6FA" title="Frosted White (Apple Glass)"></button>
+            <button class="theme-dot" data-ktheme="crimson" style="--swatch:#FF2D55" title="Apple Rose"></button>
+            <button class="theme-dot" data-ktheme="ice" style="--swatch:#38BDF8" title="Sky Blue"></button>
+            <button class="theme-dot" data-ktheme="orchid" style="--swatch:#E879F9" title="Orchid"></button>
+            <button class="theme-dot" data-ktheme="amber" style="--swatch:#F59E0B" title="Amber"></button>
+            <button class="theme-dot" data-ktheme="starlight" style="--swatch:#FDE68A" title="Cream / Starlight"></button>
+            <button class="theme-dot" data-ktheme="album" style="--swatch:linear-gradient(135deg,#D7003A,#38BDF8)" title="Album Dynamic"></button>
+          </div>
+        </div>
+
+        <div class="popover-section">
+          <span class="popover-label">Timing &amp; Lyrics</span>
+          <div class="popover-chips">
+            <button class="k-pill" id="kBtnOffsetMinus" title="Delay lyrics -0.2s">-0.2s</button>
+            <span class="k-offset-val" id="kOffsetVal">0.0s</span>
+            <button class="k-pill" id="kBtnOffsetPlus" title="Advance lyrics +0.2s">+0.2s</button>
+            <button class="k-pill" id="kBtnSnap1" title="Click when you hear the 1st lyric line (S)">Sync 1st</button>
+            <button class="k-pill" id="kBtnSwap" title="Pick another LRCLIB lyrics version">Swap Lyrics</button>
+          </div>
+        </div>
+
+        <div class="popover-section">
+          <span class="popover-label">Layout &amp; Modes</span>
+          <div class="popover-chips">
+            <button class="k-pill is-on" id="kBtnStyle" title="Switch Animation Style (M)">Style: Stack</button>
+            <button class="k-pill is-on" id="kBtnClock" title="Toggle Clock">Clock</button>
+            <button class="k-pill" id="kBtnClockFmt" title="Switch 12h / 24h Format">12h</button>
+            <button class="k-pill is-on" id="kBtnNotch" title="Toggle Edge Notch Glow">Notch</button>
+            <button class="k-pill" id="kBtnFullscreen" title="Fullscreen (F)">Fullscreen</button>
+            <button class="k-pill k-exit" id="kBtnExitKinetic" title="Exit Kinetic Stage (K)">Exit</button>
+          </div>
+        </div>
+
+        <div class="popover-section popover-automix">
+          <div class="automix-head-row">
+            <span class="popover-label">Apple AutoMix</span>
+            <button class="k-pill is-on" id="kBtnAutoMixToggle" type="button">AutoMix: ON</button>
+          </div>
+          <div class="popover-chips">
+            <button class="k-pill is-on" data-am-style="dj_bend" type="button" title="Tempo-bend + smooth volume blend">DJ Bend</button>
+            <button class="k-pill" data-am-style="smooth" type="button" title="Gentle long crossfade">Smooth</button>
+            <button class="k-pill" data-am-style="tight" type="button" title="Fast punchy radio cut">Radio Tight</button>
+            <button class="k-pill is-on" id="kBtnAutoMixTrim" type="button" title="Trim quiet outro silence">Trim Silence</button>
+            <button class="k-pill" id="kBtnMixNow" type="button" title="Start DJ transition into next song immediately">Mix Now ⚡</button>
+          </div>
+          <div class="automix-slider-row">
+            <span>Mix Window</span>
+            <input type="range" id="kRngAutoMixFade" min="2" max="10" step="0.5" value="5" />
+            <span class="k-offset-val" id="kLblAutoMixFade">5.0s</span>
+          </div>
+        </div>
+
+        <div class="popover-section">
+          <span class="popover-label">Modules (Toggle Safely)</span>
+          <div class="popover-chips">
+            <button class="k-pill is-on" id="kModAutoMix" type="button">AutoMix</button>
+            <button class="k-pill is-on" id="kModEdgeLighting" type="button">Edge Glow</button>
+            <button class="k-pill is-on" id="kModClock" type="button">Clock</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Live AutoMix Transition Indicator (above Dock) -->
+      <div class="automix-banner" id="automixBanner" style="display:none">
+        <span class="automix-dot"></span>
+        <span class="automix-text" id="automixBannerText">AutoMix · Ready</span>
+        <div class="automix-bar"><div class="automix-bar-fill" id="automixBannerFill"></div></div>
+        <button class="automix-now-chip" id="automixMixNowChip" type="button">Mix Now</button>
+      </div>
+
+      <!-- Unified Slim Dock -->
+      <nav class="lyrica-dock" aria-label="Player controls">
+        <div class="dock-track">
+          <div class="dock-art-wrap">
+            <span class="dock-art-fallback" id="kDockArtFallback">♪</span>
+            <img id="kineticArt" alt="Album cover" />
+          </div>
+          <div class="dock-meta">
+            <span class="dock-title" id="kineticSongTitle">Nothing Playing</span>
+            <span class="dock-artist" id="kineticSongArtist">YouTube Music</span>
+          </div>
+        </div>
+
+        <div class="dock-transport">
+          <button class="dock-icon-btn dock-skip-btn" id="kBtnBack10" type="button" title="Back 10 seconds (J or Shift+Left)">-10</button>
+          <button class="dock-icon-btn" id="kBtnPrev" type="button" title="Previous">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>
+          </button>
+          <button class="dock-play-btn" id="kBtnPlayPause" type="button" title="Play / Pause (Space)">
+            <svg id="kIconPlay" viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+            <svg id="kIconPause" viewBox="0 0 24 24" width="20" height="20" fill="currentColor" style="display:none"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+          </button>
+          <button class="dock-icon-btn" id="kBtnNext" type="button" title="Next">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+          </button>
+          <button class="dock-icon-btn dock-skip-btn" id="kBtnFwd10" type="button" title="Forward 10 seconds (L or Shift+Right)">+10</button>
+        </div>
+
+        <div class="dock-right">
+          <div class="dock-scrubber" id="kDockScrubber">
+            <span class="dock-timer" id="kDockCur">0:00</span>
+            <div class="dock-slider-track" id="kDockSlider" title="Click or drag to seek">
+              <div class="dock-slider-fill" id="kDockSliderFill"></div>
+              <div class="dock-slider-thumb" id="kDockSliderThumb"></div>
+            </div>
+            <span class="dock-timer" id="kDockDur">0:00</span>
+          </div>
+          <button class="dock-customize-btn" id="kBtnCustomize" type="button" aria-expanded="false">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+            <span>Customize</span>
+          </button>
+        </div>
+      </nav>
+    </footer>
+  </div>
+
+  <!-- Floating Overlay Settings Popover -->
+  <div class="modal-backdrop" id="overlayModal" style="display:none">
+    <div class="modal-card small-modal">
+      <div class="modal-header">
+        <h3>Floating Mini Overlay</h3>
+        <button class="modal-close" data-close="overlayModal">✕</button>
+      </div>
+      <div class="modal-body settings-list">
+        <label class="setting-row">
+          <span>Show Floating Mini Overlay <small>(Ctrl+Alt+Y)</small></span>
+          <input type="checkbox" id="chkOverlayVisible" />
+        </label>
+        <label class="setting-row">
+          <span>Click-Through Lock Mode <small>(Ctrl+Alt+L)</small></span>
+          <input type="checkbox" id="chkOverlayLock" />
+        </label>
+        <label class="setting-row">
+          <span>Show Next Line Preview</span>
+          <input type="checkbox" id="chkOverlayNext" />
+        </label>
+        <div class="setting-slider">
+          <div class="slider-top">
+            <span>Lyric Font Size</span>
+            <span id="lblFontSize">20px</span>
+          </div>
+          <input type="range" id="rngFontSize" min="14" max="34" step="1" />
+        </div>
+        <div class="setting-slider">
+          <div class="slider-top">
+            <span>Glass Opacity</span>
+            <span id="lblOpacity">88%</span>
+          </div>
+          <input type="range" id="rngOpacity" min="30" max="100" step="2" />
+        </div>
+        <div class="setting-actions">
+          <button class="pill-btn" id="btnResetOverlayPos">Reset Position to Bottom Center</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Search / Change Lyrics Modal -->
+  <div class="modal-backdrop" id="searchModal" style="display:none">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Search or Customize Lyrics</h3>
+        <button class="modal-close" data-close="searchModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <form class="search-form" id="searchForm">
+          <input type="text" id="searchInput" placeholder="Search artist & song title on LRCLIB..." />
+          <button type="submit" class="primary-btn">Search</button>
+        </form>
+        <div class="search-results" id="searchResults"></div>
+        <details class="custom-lrc-box">
+          <summary>Or paste custom .LRC lyrics</summary>
+          <textarea id="customLrcInput" rows="5" placeholder="[00:12.34] First line&#10;[00:16.80] Second line"></textarea>
+          <button class="primary-btn" id="btnApplyCustomLrc">Apply Custom LRC</button>
+        </details>
+      </div>
+    </div>
+  </div>
+
+  <!-- Extension Setup Modal -->
+  <div class="modal-backdrop" id="extModal" style="display:none">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Optional YouTube Music Browser Extension</h3>
+        <button class="modal-close" data-close="extModal">✕</button>
+      </div>
+      <div class="modal-body ext-guide">
+        <p>Lyrica already syncs automatically via <strong>Windows Media Controls (GSMTC)</strong>. Installing the companion extension gives you <strong>exact millisecond timing</strong> directly from <code>music.youtube.com</code> plus instant lyric-click seeking.</p>
+        <ol>
+          <li>Open <code>chrome://extensions</code> (or <code>edge://extensions</code>) in your browser.</li>
+          <li>Enable <strong>Developer mode</strong> (top-right toggle).</li>
+          <li>Click <strong>Load unpacked</strong> and select the <code>extension</code> folder inside this repo.</li>
+          <li>Open or refresh <a href="https://music.youtube.com" target="_blank" rel="noreferrer">music.youtube.com</a> — the status badge above will turn green (<strong>Extension · Live</strong>).</li>
+        </ol>
+      </div>
+    </div>
+  </div>
+
+  <script src="/modules/state-bus.js"></script>
+  <script src="/modules/edge-lighting.js"></script>
+  <script src="/modules/classic-lyrics.js"></script>
+  <script src="/modules/kinetic-stack.js"></script>
+  <script src="/modules/constellation.js"></script>
+  <script src="/modules/kinetic-stage.js"></script>
+  <script src="/modules/automix.js"></script>
+  <script>window.YtmApp.start();</script>
+</body>
+</html>

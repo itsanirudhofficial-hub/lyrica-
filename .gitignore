@@ -1,0 +1,28 @@
+# User login session, cookies, cache & personal settings (NEVER commit)
+data/
+**/webview2-profile/
+*.cookies
+*.db
+*.db-wal
+*.db-shm
+
+# Build outputs (auto-compiled on first run via launch.bat or build.bat)
+bin/
+obj/
+*.exe
+*.pdb
+
+# Environment, secrets & local backups
+.env
+.env.*
+*.secret
+*.bak
+*.tmp
+*.log
+
+# OS / IDE metadata
+.DS_Store
+Thumbs.db
+desktop.ini
+.vs/
+.vscode/

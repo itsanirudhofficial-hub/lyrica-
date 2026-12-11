@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Lyrica Sync</title>
+  <style>
+    body {
+      width: 280px;
+      margin: 0;
+      padding: 14px;
+      background: #12131a;
+      color: #fff;
+      font-family: "Segoe UI", system-ui, sans-serif;
+    }
+    .head {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      margin-bottom: 12px;
+    }
+    .logo {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      overflow: hidden;
+      display: grid;
+      place-items: center;
+    }
+    .logo img {
+      width: 100%;
+      height: 100%;
+      display: block;
+      object-fit: cover;
+    }
+    .title {
+      font-weight: 700;
+      font-size: 14px;
+    }
+    .status {
+      font-size: 12px;
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.06);
+      margin-bottom: 12px;
+      line-height: 1.4;
+    }
+    .dot {
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      margin-right: 6px;
+      background: #64748b;
+    }
+    .dot.ok { background: #34d399; }
+    .dot.err { background: #f87171; }
+    .btn {
+      width: 100%;
+      border: none;
+      border-radius: 9px;
+      padding: 9px 12px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      color: #fff;
+      background: #fa243c;
+      margin-bottom: 8px;
+    }
+    .btn.secondary {
+      background: rgba(255, 255, 255, 0.1);
+    }
+  </style>
+</head>
+<body>
+  <div class="head">
+    <div class="logo"><img src="icons/icon48.png" alt="Lyrica" /></div>
+    <div class="title">Lyrica Sync</div>
+  </div>
+  <div class="status" id="statusBox">
+    <span class="dot" id="dot"></span>
+    <span id="statusText">Checking desktop app...</span>
+  </div>
+  <button class="btn" id="btnOpenApp">Open Full Lyrics App</button>
+  <button class="btn secondary" id="btnToggleOverlay">Toggle Mini Overlay</button>
+  <script src="popup.js"></script>
+</body>
+</html>
