@@ -3,12 +3,11 @@ $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $BinDir = Join-Path $Root "bin"
 $DistDir = Join-Path $Root "dist"
-if (!(Test-Path $BinDir)) {
-    New-Item -ItemType Directory -Path $BinDir | Out-Null
-}
-if (!(Test-Path $DistDir)) {
-    New-Item -ItemType Directory -Path $DistDir | Out-Null
-}
+$PortableDir = Join-Path $DistDir "Lyrica-win-x64"
+$ZipPath = Join-Path $DistDir "Lyrica-win-x64.zip"
+
+if (!(Test-Path $BinDir)) { New-Item -ItemType Directory -Path $BinDir | Out-Null }
+if (!(Test-Path $DistDir)) { New-Item -ItemType Directory -Path $DistDir | Out-Null }
 
 $Wv2ManagedDir = Join-Path $Root "lib\webview2\lib\net462"
 $Wv2NativeDll = Join-Path $Root "lib\webview2\runtimes\win-x64\native\WebView2Loader.dll"
@@ -25,11 +24,11 @@ Copy-Item (Join-Path $Wv2ManagedDir "Microsoft.Web.WebView2.Core.dll") $CoreDll 
 Copy-Item (Join-Path $Wv2ManagedDir "Microsoft.Web.WebView2.Wpf.dll") $WpfDll -Force
 Copy-Item $Wv2NativeDll $LoaderDll -Force
 
-# Clean up legacy executable name if present
+# Clean up legacy artifacts if present
 $OldExe = Join-Path $BinDir "YtmLyrics.exe"
-if (Test-Path $OldExe) {
-    Remove-Item $OldExe -Force -ErrorAction SilentlyContinue
-}
+if (Test-Path $OldExe) { Remove-Item $OldExe -Force -ErrorAction SilentlyContinue }
+$OldDistExe = Join-Path $DistDir "Lyrica.exe"
+if (Test-Path $OldDistExe) { Remove-Item $OldDistExe -Force -ErrorAction SilentlyContinue }
 
 $Csc = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 $FxDir = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319"
@@ -37,7 +36,6 @@ $WpfDir = Join-Path $FxDir "WPF"
 $WinMdDir = "C:\Windows\System32\WinMetadata"
 
 $OutExe = Join-Path $BinDir "Lyrica.exe"
-$DistExe = Join-Path $DistDir "Lyrica.exe"
 $Manifest = Join-Path $Root "app.manifest"
 $AppIcon = Join-Path $Root "assets\app-icon.ico"
 
@@ -82,43 +80,30 @@ foreach ($r in $Refs) {
     $ArgsList += "/reference:`"$r`""
 }
 
-# Embed WebView2 runtime DLLs + assets + web UI into Lyrica.exe for standalone single-EXE distribution
-$EmbedFiles = @(
-    @{ Path = $CoreDll; Name = "res:bin/Microsoft.Web.WebView2.Core.dll" },
-    @{ Path = $WpfDll; Name = "res:bin/Microsoft.Web.WebView2.Wpf.dll" },
-    @{ Path = $LoaderDll; Name = "res:bin/WebView2Loader.dll" }
-)
-
-$AssetsDir = Join-Path $Root "assets"
-if (Test-Path $AssetsDir) {
-    Get-ChildItem -Path $AssetsDir -File | ForEach-Object {
-        $EmbedFiles += @{ Path = $_.FullName; Name = ("res:assets/" + $_.Name) }
-    }
-}
-
-$WebDir = Join-Path $Root "web"
-if (Test-Path $WebDir) {
-    $WebPrefixLen = $WebDir.TrimEnd('\').Length + 1
-    Get-ChildItem -Path $WebDir -File -Recurse | ForEach-Object {
-        $rel = $_.FullName.Substring($WebPrefixLen).Replace('\', '/')
-        $EmbedFiles += @{ Path = $_.FullName; Name = ("res:web/" + $rel) }
-    }
-}
-
-foreach ($e in $EmbedFiles) {
-    $ArgsList += "/resource:`"$($e.Path)`",$($e.Name)"
-}
-
 foreach ($s in $SourceFiles) {
     $ArgsList += "`"$s`""
 }
 
-Write-Host "Compiling standalone Lyrica.exe..."
+Write-Host "Compiling clean Lyrica.exe..."
 & $Csc @ArgsList
 if ($LASTEXITCODE -ne 0) {
     throw "csc.exe failed with exit code $LASTEXITCODE"
 }
 
-Copy-Item $OutExe $DistExe -Force
+# Build clean portable folder & zip (keeps Microsoft-signed WebView2 DLLs external so no EXE packing/dropper heuristic triggers)
+if (Test-Path $PortableDir) { Remove-Item $PortableDir -Recurse -Force }
+New-Item -ItemType Directory -Path $PortableDir | Out-Null
+
+Copy-Item $OutExe $PortableDir -Force
+Copy-Item $CoreDll $PortableDir -Force
+Copy-Item $WpfDll $PortableDir -Force
+Copy-Item $LoaderDll $PortableDir -Force
+Copy-Item (Join-Path $Root "web") (Join-Path $PortableDir "web") -Recurse -Force
+Copy-Item (Join-Path $Root "assets") (Join-Path $PortableDir "assets") -Recurse -Force
+
+if (Test-Path $ZipPath) { Remove-Item $ZipPath -Force }
+Compress-Archive -Path (Join-Path $PortableDir "*") -DestinationPath $ZipPath -CompressionLevel Optimal
+
 Write-Host "Build succeeded: $OutExe"
-Write-Host "Standalone EXE ready: $DistExe"
+Write-Host "Portable folder ready: $PortableDir"
+Write-Host "Portable zip ready: $ZipPath"
