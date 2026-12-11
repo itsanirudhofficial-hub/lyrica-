@@ -80,6 +80,8 @@ namespace YtmLyrics.Models
         public double PositionSec { get; set; }
         public double DurationSec { get; set; }
         public double PlaybackRate { get; set; }
+        public double Volume { get; set; }
+        public bool IsMuted { get; set; }
         public string SyncSource { get; set; } // "extension", "gsmtc", "none"
         public string SourceApp { get; set; }
         public long ServerTimestampMs { get; set; }
@@ -96,6 +98,8 @@ namespace YtmLyrics.Models
             SyncSource = "none";
             SourceApp = string.Empty;
             PlaybackRate = 1.0;
+            Volume = 1.0;
+            IsMuted = false;
         }
     }
 
@@ -111,6 +115,8 @@ namespace YtmLyrics.Models
         public double positionSec { get; set; }
         public double durationSec { get; set; }
         public double playbackRate { get; set; }
+        public double? volume { get; set; }
+        public bool? isMuted { get; set; }
         public long clientTimestampMs { get; set; }
     }
 

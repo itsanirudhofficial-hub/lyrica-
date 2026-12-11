@@ -166,6 +166,18 @@
         }
       });
 
+      let isDraggingVol = false;
+
+      const renderVolUi = (vol, muted) => {
+        const eff = muted ? 0 : Math.max(0, Math.min(1, Number(vol)));
+        const pct = Math.round(eff * 100);
+        if (app.el("kDockVolFill")) app.el("kDockVolFill").style.width = pct + "%";
+        if (app.el("kDockVolThumb")) app.el("kDockVolThumb").style.left = pct + "%";
+        if (app.el("kDockVolSlider")) app.el("kDockVolSlider").setAttribute("aria-valuenow", String(pct));
+        if (app.el("kIconVolOn")) app.el("kIconVolOn").style.display = eff <= 0.005 ? "none" : "block";
+        if (app.el("kIconVolMuted")) app.el("kIconVolMuted").style.display = eff <= 0.005 ? "block" : "none";
+      };
+
       const syncDockMeta = () => {
         const t = app.state.track || {};
         app.el("kIconPlay").style.display = t.HasTrack && t.IsPlaying ? "none" : "block";
@@ -175,6 +187,10 @@
         const offSec = ((app.state.lyrics && app.state.lyrics.OffsetMs) || 0) / 1000;
         const offStr = (offSec >= 0 ? "+" : "") + offSec.toFixed(1) + "s";
         if (app.el("kOffsetVal")) app.el("kOffsetVal").textContent = offStr;
+        if (!isDraggingVol) {
+          const v = typeof t.Volume === "number" ? t.Volume : 1.0;
+          renderVolUi(v, !!t.IsMuted);
+        }
         if (kineticActive) applyPreferences(app);
       };
 
@@ -271,6 +287,70 @@
           isScrubbing = false;
           sliderEl.classList.remove("is-dragging");
         });
+      }
+
+      // Dock Volume Controller (click, drag, mouse-wheel, and mute toggle)
+      const volSlider = app.el("kDockVolSlider");
+      const volWrap = app.el("kDockVolumeWrap");
+      const btnMute = app.el("kBtnMute");
+      let lastVolSentAt = 0;
+
+      if (btnMute) {
+        btnMute.addEventListener("click", () => {
+          const t = app.state.track || {};
+          const nextMuted = !t.IsMuted;
+          const v = typeof t.Volume === "number" ? t.Volume : 1.0;
+          renderVolUi(nextMuted ? 0 : (v > 0.01 ? v : 0.5), nextMuted);
+          app.sendControl("mute_toggle", 0);
+        });
+      }
+
+      if (volSlider) {
+        const calcVol = (clientX) => {
+          const rect = volSlider.getBoundingClientRect();
+          return Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
+        };
+        const applyVol = (clientX, forceSend) => {
+          const v = calcVol(clientX);
+          renderVolUi(v, v <= 0.005);
+          const now = performance.now();
+          if (forceSend || now - lastVolSentAt >= 55) {
+            lastVolSentAt = now;
+            app.sendControl("volume", v);
+          }
+        };
+
+        volSlider.addEventListener("pointerdown", (e) => {
+          isDraggingVol = true;
+          volSlider.classList.add("is-dragging");
+          volSlider.setPointerCapture(e.pointerId);
+          applyVol(e.clientX, true);
+        });
+        volSlider.addEventListener("pointermove", (e) => {
+          if (isDraggingVol) applyVol(e.clientX, false);
+        });
+        const finishVol = (e) => {
+          if (!isDraggingVol) return;
+          applyVol(e.clientX, true);
+          isDraggingVol = false;
+          volSlider.classList.remove("is-dragging");
+        };
+        volSlider.addEventListener("pointerup", finishVol);
+        volSlider.addEventListener("pointercancel", () => {
+          isDraggingVol = false;
+          volSlider.classList.remove("is-dragging");
+        });
+      }
+
+      if (volWrap) {
+        volWrap.addEventListener("wheel", (e) => {
+          e.preventDefault();
+          const t = app.state.track || {};
+          const cur = t.IsMuted ? 0 : (typeof t.Volume === "number" ? t.Volume : 1.0);
+          const next = Math.max(0, Math.min(1, cur + (e.deltaY < 0 ? 0.05 : -0.05)));
+          renderVolUi(next, next <= 0.005);
+          app.sendControl("volume", next);
+        }, { passive: false });
       }
 
       app.el("kBtnOffsetMinus").addEventListener("click", () => app.adjustOffset(-200, true));

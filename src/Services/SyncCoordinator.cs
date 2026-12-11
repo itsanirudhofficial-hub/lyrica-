@@ -42,6 +42,8 @@ namespace YtmLyrics.Services
 
         private DateTime _lastPosAnchorUtc = DateTime.UtcNow;
         private double _lastPosAnchorSec = 0;
+        private double _lastKnownVolume = 1.0;
+        private bool _lastKnownMuted = false;
 
         public event Action<SnapshotPayload> StateChanged;
         public event Action OverlaySettingsChanged;
@@ -158,6 +160,12 @@ namespace YtmLyrics.Services
                     next.DurationSec = Math.Max(0, _builtinPayload.durationSec);
                     next.PositionSec = Math.Max(0, _builtinPayload.positionSec);
                     next.PlaybackRate = (_builtinPayload.playbackRate > 0.25 && _builtinPayload.playbackRate < 4.0) ? _builtinPayload.playbackRate : 1.0;
+                    if (_builtinPayload.volume.HasValue)
+                        _lastKnownVolume = Math.Max(0, Math.Min(1, _builtinPayload.volume.Value));
+                    if (_builtinPayload.isMuted.HasValue)
+                        _lastKnownMuted = _builtinPayload.isMuted.Value;
+                    next.Volume = _lastKnownVolume;
+                    next.IsMuted = _lastKnownMuted;
                     next.SyncSource = "builtin";
                     next.SourceApp = "YouTube Music (Built-in)";
                     next.ExtensionConnected = true;
@@ -178,6 +186,8 @@ namespace YtmLyrics.Services
                     next.DurationSec = Math.Max(0, _extPayload.durationSec);
                     next.PositionSec = Math.Max(0, _extPayload.positionSec);
                     next.PlaybackRate = (_extPayload.playbackRate > 0.25 && _extPayload.playbackRate < 4.0) ? _extPayload.playbackRate : 1.0;
+                    next.Volume = _lastKnownVolume;
+                    next.IsMuted = _lastKnownMuted;
                     next.SyncSource = "extension";
                     next.SourceApp = "YouTube Music (Extension)";
                     next.ExtensionConnected = true;
@@ -200,12 +210,16 @@ namespace YtmLyrics.Services
                         SyncSource = "gsmtc",
                         SourceApp = _latestGsmtc.SourceApp,
                         ExtensionConnected = extFresh,
+                        Volume = _lastKnownVolume,
+                        IsMuted = _lastKnownMuted,
                         ServerTimestampMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
                     };
                 }
                 else
                 {
                     next.ExtensionConnected = extFresh;
+                    next.Volume = _lastKnownVolume;
+                    next.IsMuted = _lastKnownMuted;
                     next.ServerTimestampMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                 }
 
@@ -269,6 +283,8 @@ namespace YtmLyrics.Services
                                prevTrack.HasTrack != next.HasTrack ||
                                prevTrack.IsPlaying != next.IsPlaying ||
                                Math.Abs(prevTrack.PositionSec - next.PositionSec) > 0.65 ||
+                               Math.Abs(prevTrack.Volume - next.Volume) > 0.015 ||
+                               prevTrack.IsMuted != next.IsMuted ||
                                string.IsNullOrEmpty(prevTrack.ArtworkUrl) != string.IsNullOrEmpty(next.ArtworkUrl);
 
             if (significant)
@@ -340,6 +356,8 @@ namespace YtmLyrics.Services
                 PositionSec = Math.Max(0, pos),
                 DurationSec = src.DurationSec,
                 PlaybackRate = rate,
+                Volume = src.Volume,
+                IsMuted = src.IsMuted,
                 SyncSource = src.SyncSource,
                 SourceApp = src.SourceApp,
                 ServerTimestampMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -357,11 +375,14 @@ namespace YtmLyrics.Services
 
         public async Task<bool> SendControlAsync(string action, double value)
         {
+            bool isVolCmd = string.Equals(action, "volume", StringComparison.OrdinalIgnoreCase) ||
+                            string.Equals(action, "mute_toggle", StringComparison.OrdinalIgnoreCase);
             bool useBuiltin;
             bool useExtension;
             lock (_stateLock)
             {
-                useBuiltin = _builtinPayload != null && (DateTime.UtcNow - _builtinReceivedUtc).TotalSeconds < 3.5 && _builtinPayload.hasTrack;
+                useBuiltin = (_builtinPayload != null && (DateTime.UtcNow - _builtinReceivedUtc).TotalSeconds < 3.5 && _builtinPayload.hasTrack) ||
+                             (isVolCmd && BuiltinCommandRequested != null);
                 useExtension = !useBuiltin && _extPayload != null && (DateTime.UtcNow - _extReceivedUtc).TotalSeconds < 3.5 && _extPayload.hasTrack;
                 if (useExtension)
                 {
@@ -385,6 +406,27 @@ namespace YtmLyrics.Services
                         _currentTrack.PositionSec = Math.Max(0, value);
                         _lastPosAnchorSec = _currentTrack.PositionSec;
                         _lastPosAnchorUtc = DateTime.UtcNow;
+                    }
+                    EmitStateChanged();
+                }
+                else if (string.Equals(action, "volume", StringComparison.OrdinalIgnoreCase))
+                {
+                    double clamped = Math.Max(0.0, Math.Min(1.0, value));
+                    lock (_stateLock)
+                    {
+                        _lastKnownVolume = clamped;
+                        _lastKnownMuted = clamped <= 0.001;
+                        _currentTrack.Volume = _lastKnownVolume;
+                        _currentTrack.IsMuted = _lastKnownMuted;
+                    }
+                    EmitStateChanged();
+                }
+                else if (string.Equals(action, "mute_toggle", StringComparison.OrdinalIgnoreCase))
+                {
+                    lock (_stateLock)
+                    {
+                        _lastKnownMuted = !_lastKnownMuted;
+                        _currentTrack.IsMuted = _lastKnownMuted;
                     }
                     EmitStateChanged();
                 }

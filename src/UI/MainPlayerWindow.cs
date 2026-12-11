@@ -779,6 +779,13 @@ window.addEventListener('keydown', function(e) {
                         ResetDeckB();
                         await _ytmWebView.CoreWebView2.ExecuteScriptAsync("if (window.__ytmCancelAutoMixForUserAction) window.__ytmCancelAutoMixForUserAction();");
                     }
+                    if ((action == "volume" || action == "mute_toggle") && _deckBReady && _deckBPlayingOverlap && _ytmDeckB != null && _ytmDeckB.CoreWebView2 != null)
+                    {
+                        string deckBVolJs = action == "volume"
+                            ? string.Format(System.Globalization.CultureInfo.InvariantCulture, "if (window.__deckBSetTargetVol) window.__deckBSetTargetVol({0});", value)
+                            : "if (window.__deckBToggleMute) window.__deckBToggleMute();";
+                        await _ytmDeckB.CoreWebView2.ExecuteScriptAsync(deckBVolJs);
+                    }
                     string safeAction = (action ?? string.Empty).Replace("'", "");
                     string js = string.Format(System.Globalization.CultureInfo.InvariantCulture,
                         "if (window.__ytmExecCommand) window.__ytmExecCommand('{0}', {1});", safeAction, value);
@@ -1045,8 +1052,8 @@ window.addEventListener('keydown', function(e) {
     const v = document.querySelector('video.html5-main-video') || document.querySelector('video');
     if (v && v !== boundVideo) {
       boundVideo = v;
-      ['play', 'pause', 'seeked', 'loadedmetadata', 'durationchange', 'timeupdate'].forEach(ev => {
-        v.addEventListener(ev, () => pushState(ev !== 'timeupdate'), { passive: true });
+      ['play', 'pause', 'seeked', 'loadedmetadata', 'durationchange', 'timeupdate', 'volumechange'].forEach(ev => {
+        v.addEventListener(ev, () => pushState(ev !== 'timeupdate' && ev !== 'volumechange'), { passive: true });
       });
     }
     return v;
@@ -1123,6 +1130,16 @@ window.addEventListener('keydown', function(e) {
     lastPush = now;
     if (hasTrack && isFinite(v.duration)) lastPushedDur = v.duration;
 
+    if (!window.__ytmIsAutoMixFading && v) {
+      if (isFinite(v.volume)) {
+        if (!v.muted && v.volume > 0.001) window.__ytmUserVolume = v.volume;
+        else if (typeof window.__ytmUserVolume !== 'number') window.__ytmUserVolume = v.volume;
+      }
+      window.__ytmUserMuted = !!v.muted || (isFinite(v.volume) && v.volume <= 0.001);
+    }
+    const reportedVol = (typeof window.__ytmUserVolume === 'number') ? window.__ytmUserVolume : (v && isFinite(v.volume) ? v.volume : 1.0);
+    const reportedMuted = (typeof window.__ytmUserMuted === 'boolean') ? window.__ytmUserMuted : (v ? !!v.muted : false);
+
     const payload = {
       hasTrack,
       isPlaying,
@@ -1134,6 +1151,8 @@ window.addEventListener('keydown', function(e) {
       positionSec: hasTrack && isFinite(v.currentTime) ? v.currentTime : 0,
       durationSec: hasTrack && isFinite(v.duration) ? v.duration : 0,
       playbackRate: hasTrack && isFinite(v.playbackRate) ? v.playbackRate : 1.0,
+      volume: Math.max(0, Math.min(1, reportedVol)),
+      isMuted: reportedMuted,
       clientTimestampMs: Date.now()
     };
     try {
@@ -1167,6 +1186,36 @@ window.addEventListener('keydown', function(e) {
     } else if (action === 'prev') {
       const btn = bar && bar.querySelector('.previous-button');
       if (btn) btn.click();
+    } else if (action === 'volume' && v) {
+      const vol = Math.max(0, Math.min(1, Number(value) || 0));
+      window.__ytmUserVolume = vol;
+      window.__ytmUserMuted = (vol <= 0.001);
+      if (window.__ytmSetAutoMixOrigVol) window.__ytmSetAutoMixOrigVol(vol);
+      if (!window.__ytmIsAutoMixFading) {
+        try {
+          v.muted = (vol <= 0.001);
+          v.volume = vol;
+        } catch {}
+      }
+      try {
+        const ytmSlider = bar && bar.querySelector('#volume-slider');
+        if (ytmSlider) ytmSlider.value = Math.round(vol * 100);
+      } catch {}
+      pushState(true);
+    } else if (action === 'mute_toggle' && v) {
+      const nextMuted = !(typeof window.__ytmUserMuted === 'boolean' ? window.__ytmUserMuted : !!v.muted);
+      window.__ytmUserMuted = nextMuted;
+      if (!nextMuted && (typeof window.__ytmUserVolume !== 'number' || window.__ytmUserVolume <= 0.01)) {
+        window.__ytmUserVolume = 0.5;
+        if (window.__ytmSetAutoMixOrigVol) window.__ytmSetAutoMixOrigVol(0.5);
+      }
+      if (!window.__ytmIsAutoMixFading) {
+        try {
+          v.muted = nextMuted;
+          if (!nextMuted && v.volume <= 0.01) v.volume = window.__ytmUserVolume || 0.5;
+        } catch {}
+      }
+      pushState(true);
     }
   };
 
@@ -1299,11 +1348,13 @@ window.addEventListener('keydown', function(e) {
 
   function restoreNormal(v) {
     window.__ytmHandoverOwnsDeckB = false;
+    window.__ytmIsAutoMixFading = false;
     parkedSent = false;
     if (v) {
       try {
-        v.muted = false;
-        v.volume = Math.max(0.05, Math.min(1, origVol));
+        const muted = !!window.__ytmUserMuted;
+        v.muted = muted;
+        v.volume = muted ? 0 : Math.max(0.05, Math.min(1, origVol));
         v.playbackRate = 1.0;
         v.preservesPitch = true;
       } catch {}
@@ -1313,6 +1364,10 @@ window.addEventListener('keydown', function(e) {
     handoverWaitingTarget = -1;
     clearTimeout(handoverSafetyTimer);
   }
+
+  window.__ytmSetAutoMixOrigVol = function(vol) {
+    origVol = Math.max(0, Math.min(1, Number(vol) || 0));
+  };
 
   function emitStatus(progress, remainingSec) {
     const q = getNextQueueMeta();
@@ -1429,6 +1484,7 @@ window.addEventListener('keydown', function(e) {
     const q = getNextQueueMeta();
     const fadeOutDur = getFadeOutDuration();
     phase = 'fading_out';
+    window.__ytmIsAutoMixFading = true;
     fadeStartMs = performance.now();
     if (q.nextVideoId && deckBReadyVid === q.nextVideoId) {
       dualOverlapStarted = true;
@@ -1459,6 +1515,7 @@ window.addEventListener('keydown', function(e) {
       deckBReadyVid = '';
       if (wasFadingOut && wasDual && cfg.enabled) {
         phase = 'handover_wait';
+        window.__ytmIsAutoMixFading = true;
         window.__ytmHandoverOwnsDeckB = true;
         parkedSent = false;
         try {
@@ -1468,6 +1525,7 @@ window.addEventListener('keydown', function(e) {
         postMsg({ __type: 'automix_request_handover', origVol });
       } else if (wasFadingOut && cfg.enabled) {
         phase = 'fading_in';
+        window.__ytmIsAutoMixFading = true;
         fadeInStartMs = performance.now();
         try {
           v.muted = false;
@@ -1659,6 +1717,15 @@ window.addEventListener('keydown', function(e) {
   window.__deckBHandoverStop = function() {
     stopping = true;
     stopPerfMs = performance.now();
+  };
+
+  window.__deckBSetTargetVol = function(vol) {
+    targetVol = Math.max(0, Math.min(1, Number(vol) || 0));
+  };
+
+  window.__deckBToggleMute = function() {
+    const v = getVideo();
+    if (v) v.muted = !v.muted;
   };
 
   setInterval(() => {
