@@ -25,14 +25,16 @@ jobs:
         shell: powershell
         run: |
           $tag = $env:GITHUB_REF_NAME
-          $notes = @"
-          ## Lyrica $tag (Standalone Windows x64)
-
-          Download **Lyrica.exe** below and double-click to run — no source code or extra setup required.
-
-          ### Highlights
-          - 4 GB / integrated-GPU optimization (`--lowspec` & auto-detected low-RAM mode, lazy AutoMix Deck B, hidden-view WebView2 suspension)
-          - Fixed mixed-song dock timer sync during Dual-Deck AutoMix handover
-          - Custom Win32 app icon, Kinetic & Constellation lyric stages, CoreAudio edge lighting, and Floating Mini Overlay
-          "@
-          gh release create $tag .\dist\Lyrica.exe --title "Lyrica $tag — Windows x64 Standalone" --notes $notes
+          $lines = @(
+            "## Lyrica $tag (Standalone Windows x64)",
+            "",
+            "Download **Lyrica.exe** below and double-click to run — no source code or extra setup required.",
+            "",
+            "### What's New in $tag",
+            "- 4 GB / integrated-GPU optimization (`--lowspec` & auto-detected low-RAM mode, lazy AutoMix Deck B, hidden-view WebView2 suspension)",
+            "- Fixed mixed-song dock timer sync during Dual-Deck AutoMix handover",
+            "- Custom Win32 app icon (`16–64` px DIB + `256` px PNG), Kinetic & Constellation lyric stages, CoreAudio edge lighting, and Floating Mini Overlay"
+          )
+          $notesFile = Join-Path $env:RUNNER_TEMP "release-notes.md"
+          Set-Content -Path $notesFile -Value ($lines -join "`n") -Encoding UTF8
+          gh release create $tag .\dist\Lyrica.exe --title "Lyrica $tag — Windows x64 Standalone" --notes-file $notesFile
