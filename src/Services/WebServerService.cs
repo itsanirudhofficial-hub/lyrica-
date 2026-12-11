@@ -56,6 +56,7 @@ namespace YtmLyrics.Services
         public bool? edgeLighting { get; set; }
         public bool? kineticClock { get; set; }
         public bool? autoMix { get; set; }
+        public bool? liteMode { get; set; }
     }
 
     public class WebServerService : IDisposable
@@ -344,6 +345,7 @@ namespace YtmLyrics.Services
                                 if (upd.edgeLighting.HasValue) m.EdgeLighting = upd.edgeLighting.Value;
                                 if (upd.kineticClock.HasValue) m.KineticClock = upd.kineticClock.Value;
                                 if (upd.autoMix.HasValue) m.AutoMix = upd.autoMix.Value;
+                                if (upd.liteMode.HasValue) m.LiteMode = upd.liteMode.Value;
                             });
                         }
                     }

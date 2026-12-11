@@ -157,6 +157,7 @@ namespace YtmLyrics.Services
                     next.TrackKey = GsmtcService.BuildTrackKey(next.Title, next.Artist);
                     next.DurationSec = Math.Max(0, _builtinPayload.durationSec);
                     next.PositionSec = Math.Max(0, _builtinPayload.positionSec);
+                    next.PlaybackRate = (_builtinPayload.playbackRate > 0.25 && _builtinPayload.playbackRate < 4.0) ? _builtinPayload.playbackRate : 1.0;
                     next.SyncSource = "builtin";
                     next.SourceApp = "YouTube Music (Built-in)";
                     next.ExtensionConnected = true;
@@ -176,6 +177,7 @@ namespace YtmLyrics.Services
                     next.TrackKey = GsmtcService.BuildTrackKey(next.Title, next.Artist);
                     next.DurationSec = Math.Max(0, _extPayload.durationSec);
                     next.PositionSec = Math.Max(0, _extPayload.positionSec);
+                    next.PlaybackRate = (_extPayload.playbackRate > 0.25 && _extPayload.playbackRate < 4.0) ? _extPayload.playbackRate : 1.0;
                     next.SyncSource = "extension";
                     next.SourceApp = "YouTube Music (Extension)";
                     next.ExtensionConnected = true;
@@ -314,12 +316,13 @@ namespace YtmLyrics.Services
         private TrackState CloneTrackWithExtrapolation(TrackState src)
         {
             double pos = src.PositionSec;
+            double rate = (src.PlaybackRate > 0.25 && src.PlaybackRate < 4.0) ? src.PlaybackRate : 1.0;
             if (src.HasTrack && src.IsPlaying)
             {
                 double elapsed = (DateTime.UtcNow - _lastPosAnchorUtc).TotalSeconds;
                 if (elapsed > 0 && elapsed < 30)
                 {
-                    pos = _lastPosAnchorSec + elapsed;
+                    pos = _lastPosAnchorSec + elapsed * rate;
                     if (src.DurationSec > 0 && pos > src.DurationSec) pos = src.DurationSec;
                 }
             }
@@ -336,6 +339,7 @@ namespace YtmLyrics.Services
                 VideoId = src.VideoId,
                 PositionSec = Math.Max(0, pos),
                 DurationSec = src.DurationSec,
+                PlaybackRate = rate,
                 SyncSource = src.SyncSource,
                 SourceApp = src.SourceApp,
                 ServerTimestampMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),

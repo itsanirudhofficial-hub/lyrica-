@@ -21,7 +21,8 @@
     const h = window.innerHeight;
     if (w < 40 || h < 40) return;
 
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const lite = !!app.isLiteGpu;
+    const dpr = lite ? 1 : Math.min(1.5, window.devicePixelRatio || 1);
     const pw = Math.round(w * dpr);
     const ph = Math.round(h * dpr);
     if (canvas.width !== pw || canvas.height !== ph) {
@@ -74,8 +75,12 @@
     ctx.strokeStyle = glowColor;
     ctx.globalAlpha = 0.14 + e * 0.24 + b * 0.24;
     ctx.lineWidth = 1.2 + e * 1.4 + b * 1.6;
-    ctx.shadowColor = glowColor;
-    ctx.shadowBlur = 10 + e * 16 + b * 24;
+    if (!lite) {
+      ctx.shadowColor = glowColor;
+      ctx.shadowBlur = 10 + e * 16 + b * 24;
+    } else {
+      ctx.shadowBlur = 0;
+    }
     ctx.stroke();
 
     // 2. Main orbiting glowing light ribbon
@@ -87,32 +92,34 @@
     ctx.globalAlpha = 0.65 + e * 0.25 + b * 0.35;
     ctx.lineWidth = 2.4 + e * 2.2 + b * 3.8;
     ctx.shadowColor = glowColor;
-    ctx.shadowBlur = 18 + e * 22 + b * 34;
+    ctx.shadowBlur = lite ? (4 + b * 8) : (18 + e * 22 + b * 34);
     ctx.stroke();
 
-    // 3. Opposite-phase primary highlight comet
-    const beam2Len = Math.max(30, perimeter * (0.08 + e * 0.11 + b * 0.10));
-    traceRoundedRect();
-    ctx.setLineDash([beam2Len, perimeter - beam2Len]);
-    ctx.lineDashOffset = -(((edgePhase + 0.5) % 1) * perimeter);
-    ctx.strokeStyle = primaryColor;
-    ctx.globalAlpha = 0.45 + e * 0.30 + b * 0.35;
-    ctx.lineWidth = 2.0 + e * 1.6 + b * 3.0;
-    ctx.shadowColor = glowColor;
-    ctx.shadowBlur = 16 + e * 18 + b * 28;
-    ctx.stroke();
+    if (!lite) {
+      // 3. Opposite-phase primary highlight comet
+      const beam2Len = Math.max(30, perimeter * (0.08 + e * 0.11 + b * 0.10));
+      traceRoundedRect();
+      ctx.setLineDash([beam2Len, perimeter - beam2Len]);
+      ctx.lineDashOffset = -(((edgePhase + 0.5) % 1) * perimeter);
+      ctx.strokeStyle = primaryColor;
+      ctx.globalAlpha = 0.45 + e * 0.30 + b * 0.35;
+      ctx.lineWidth = 2.0 + e * 1.6 + b * 3.0;
+      ctx.shadowColor = glowColor;
+      ctx.shadowBlur = 16 + e * 18 + b * 28;
+      ctx.stroke();
 
-    // 4. Fast beat spark
-    const sparkLen = Math.max(18, perimeter * (0.035 + b * 0.06));
-    traceRoundedRect();
-    ctx.setLineDash([sparkLen, perimeter - sparkLen]);
-    ctx.lineDashOffset = -(((edgePhase * 1.65 + 0.25) % 1) * perimeter);
-    ctx.strokeStyle = "#FFFFFF";
-    ctx.globalAlpha = 0.18 + b * 0.72;
-    ctx.lineWidth = 1.8 + b * 2.8;
-    ctx.shadowColor = glowColor;
-    ctx.shadowBlur = 14 + b * 30;
-    ctx.stroke();
+      // 4. Fast beat spark
+      const sparkLen = Math.max(18, perimeter * (0.035 + b * 0.06));
+      traceRoundedRect();
+      ctx.setLineDash([sparkLen, perimeter - sparkLen]);
+      ctx.lineDashOffset = -(((edgePhase * 1.65 + 0.25) % 1) * perimeter);
+      ctx.strokeStyle = "#FFFFFF";
+      ctx.globalAlpha = 0.18 + b * 0.72;
+      ctx.lineWidth = 1.8 + b * 2.8;
+      ctx.shadowColor = glowColor;
+      ctx.shadowBlur = 14 + b * 30;
+      ctx.stroke();
+    }
 
     ctx.restore();
   }

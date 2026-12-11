@@ -72,6 +72,10 @@
     if (mClock) mClock.classList.toggle("is-on", mods.KineticClock !== false);
     const mAutoMix = app.el("kModAutoMix");
     if (mAutoMix) mAutoMix.classList.toggle("is-on", mods.AutoMix !== false);
+    const mLite = app.el("kModLiteMode");
+    const liteOn = !!(mods.LiteMode || app.isLiteGpu);
+    if (mLite) mLite.classList.toggle("is-on", !!mods.LiteMode);
+    if (document.body) document.body.classList.toggle("lite-gpu", liteOn);
 
     // Dock live AutoMix banner
     const banner = app.el("automixBanner");
@@ -178,6 +182,13 @@
         mAutoMix.addEventListener("click", () => {
           const cur = !(app.state.modules && app.state.modules.AutoMix === false);
           postModules({ autoMix: !cur });
+        });
+      }
+      const mLite = app.el("kModLiteMode");
+      if (mLite) {
+        mLite.addEventListener("click", () => {
+          const cur = !!(app.state.modules && app.state.modules.LiteMode);
+          postModules({ liteMode: !cur });
         });
       }
     }

@@ -47,7 +47,8 @@
     const t = state.track;
     if (!t || !t.HasTrack) return 0;
     let p = anchorPosSec;
-    if (t.IsPlaying) p += (performance.now() - anchorPerfMs) / 1000.0;
+    const rate = (t.PlaybackRate && t.PlaybackRate > 0.25 && t.PlaybackRate < 4.0) ? t.PlaybackRate : 1.0;
+    if (t.IsPlaying) p += ((performance.now() - anchorPerfMs) / 1000.0) * rate;
     if (t.DurationSec > 0 && p > t.DurationSec) p = t.DurationSec;
     return Math.max(0, p);
   }
@@ -255,8 +256,33 @@
       .replace(/"/g, "&quot;");
   }
 
+  const isLiteGpu = (() => {
+    try {
+      if (new URLSearchParams(location.search).get("lite") === "1") return true;
+      if (navigator.deviceMemory && navigator.deviceMemory <= 4) return true;
+      if (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4) return true;
+    } catch {}
+    return false;
+  })();
+
+  let lastTickRenderAt = 0;
+
   function tickLoop() {
-    if (performance.now() - lastMeterAt > 260) {
+    if (document.hidden) {
+      setTimeout(() => requestAnimationFrame(tickLoop), 420);
+      return;
+    }
+
+    const now = performance.now();
+    const isPlaying = !!(state.track && state.track.HasTrack && state.track.IsPlaying);
+    const minInterval = isPlaying ? (isLiteGpu ? 33 : 0) : 160;
+    if (minInterval > 0 && now - lastTickRenderAt < minInterval) {
+      setTimeout(() => requestAnimationFrame(tickLoop), Math.max(8, minInterval - (now - lastTickRenderAt)));
+      return;
+    }
+    lastTickRenderAt = now;
+
+    if (now - lastMeterAt > 260) {
       meterTarget.l *= 0.85;
       meterTarget.r *= 0.85;
       meterTarget.e *= 0.85;
@@ -280,6 +306,7 @@
   const YtmApp = {
     el,
     state,
+    isLiteGpu,
     meterTarget,
     meterSmooth,
     on,
@@ -298,6 +325,7 @@
     escapeHtml,
     boostBeat(v = 0.55) { meterTarget.b = Math.max(meterTarget.b, v); },
     start() {
+      if (isLiteGpu && document.body) document.body.classList.add("lite-gpu");
       fetchInitial();
       connectEvents();
       requestAnimationFrame(tickLoop);

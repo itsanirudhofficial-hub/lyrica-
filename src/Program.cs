@@ -65,16 +65,19 @@ namespace YtmLyrics
             bool openOnStart = false;
             bool trayOnly = false;
             bool kineticOnStart = false;
+            bool forceLowSpec = false;
             foreach (string a in args)
             {
                 if (string.Equals(a, "--open", StringComparison.OrdinalIgnoreCase)) openOnStart = true;
                 if (string.Equals(a, "--tray", StringComparison.OrdinalIgnoreCase)) trayOnly = true;
                 if (string.Equals(a, "--kinetic", StringComparison.OrdinalIgnoreCase)) kineticOnStart = true;
+                if (string.Equals(a, "--lowspec", StringComparison.OrdinalIgnoreCase)) forceLowSpec = true;
             }
 
             string webRoot = Path.Combine(assetRoot, "web");
 
             SettingsService settingsService = new SettingsService(dataRoot);
+            if (forceLowSpec) settingsService.Settings.Modules.LiteMode = true;
             _port = settingsService.Settings.Port;
 
             GsmtcService gsmtc = new GsmtcService();

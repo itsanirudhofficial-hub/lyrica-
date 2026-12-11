@@ -79,6 +79,7 @@ namespace YtmLyrics.Models
         public string VideoId { get; set; }
         public double PositionSec { get; set; }
         public double DurationSec { get; set; }
+        public double PlaybackRate { get; set; }
         public string SyncSource { get; set; } // "extension", "gsmtc", "none"
         public string SourceApp { get; set; }
         public long ServerTimestampMs { get; set; }
@@ -94,6 +95,7 @@ namespace YtmLyrics.Models
             VideoId = string.Empty;
             SyncSource = "none";
             SourceApp = string.Empty;
+            PlaybackRate = 1.0;
         }
     }
 
@@ -108,6 +110,7 @@ namespace YtmLyrics.Models
         public string videoId { get; set; }
         public double positionSec { get; set; }
         public double durationSec { get; set; }
+        public double playbackRate { get; set; }
         public long clientTimestampMs { get; set; }
     }
 
@@ -147,12 +150,14 @@ namespace YtmLyrics.Models
         public bool EdgeLighting { get; set; }
         public bool KineticClock { get; set; }
         public bool AutoMix { get; set; }
+        public bool LiteMode { get; set; }
 
         public ModuleSettings()
         {
             EdgeLighting = true;
             KineticClock = true;
             AutoMix = true;
+            LiteMode = false;
         }
     }
 

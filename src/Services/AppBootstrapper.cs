@@ -23,7 +23,19 @@ namespace YtmLyrics.Services
             {
                 assetRoot = repoRoot;
                 dataRoot = repoRoot;
-                HookRuntimeResolution(Path.Combine(exeDir));
+                string repoBinDir = File.Exists(Path.Combine(exeDir, "Microsoft.Web.WebView2.Core.dll"))
+                    ? exeDir
+                    : Path.Combine(repoRoot, "bin");
+                if (!File.Exists(Path.Combine(repoBinDir, "Microsoft.Web.WebView2.Core.dll")))
+                {
+                    string fallbackRuntime = Path.Combine(
+                        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                        "Lyrica", "runtime", AppVersionFolder);
+                    Directory.CreateDirectory(fallbackRuntime);
+                    ExtractEmbeddedResources(fallbackRuntime);
+                    repoBinDir = Path.Combine(fallbackRuntime, "bin");
+                }
+                HookRuntimeResolution(repoBinDir);
                 return;
             }
 

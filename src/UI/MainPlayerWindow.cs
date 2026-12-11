@@ -37,10 +37,16 @@ namespace YtmLyrics.UI
 
         private string _deckBLoadingVideoId = string.Empty;
         private string _deckBReadyVideoId = string.Empty;
+        private string _pendingDeckBVideoId = string.Empty;
+        private bool _deckBInitializing = false;
         private bool _deckBPlayingOverlap = false;
+        private bool _handoverInProgress = false;
+        private bool _deckAParkedForHandover = false;
         private double _deckBLastTime = 0;
         private double _handoverTargetSec = -1;
         private double _handoverOrigVol = 1.0;
+        private DateTime _lastDeckBStatePushUtc = DateTime.MinValue;
+        private bool _isLowSpec = false;
 
         private Border _topChrome;
         private Grid _contentGrid;
@@ -81,6 +87,8 @@ namespace YtmLyrics.UI
             MinHeight = 560;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
             Background = new SolidColorBrush(Color.FromRgb(10, 11, 16));
+            long memMb = YtmLyrics.Interop.Win32Api.GetTotalPhysicalMemoryMb();
+            _isLowSpec = (memMb > 0 && memMb <= 6144) || _coordinator.Settings.Settings.Modules.LiteMode;
             TryApplyWindowIcon();
 
             BuildLayout();
@@ -92,6 +100,10 @@ namespace YtmLyrics.UI
                 {
                     e.Cancel = true;
                     Hide();
+                    if (_lyricsReady && _lyricsWebView != null && _lyricsWebView.CoreWebView2 != null)
+                        SetWebViewMemory(_lyricsWebView.CoreWebView2, true, true);
+                    if (_ytmReady && _ytmWebView != null && _ytmWebView.CoreWebView2 != null)
+                        SetWebViewMemory(_ytmWebView.CoreWebView2, true, false);
                 }
             };
             PreviewKeyDown += OnWindowKeyDown;
@@ -317,7 +329,10 @@ namespace YtmLyrics.UI
             try
             {
                 Directory.CreateDirectory(_profileDir);
-                CoreWebView2EnvironmentOptions opts = new CoreWebView2EnvironmentOptions("--disable-blink-features=AutomationControlled");
+                string extraArgs = _isLowSpec
+                    ? "--disable-blink-features=AutomationControlled --disable-gpu --enable-low-end-device-mode --disable-features=BackForwardCache,Translate,MediaRouter,OptimizationHints,InterestFeedContentSuggestions,LiveCaption,SpellCheck --disable-background-networking --disable-component-update --disable-sync --no-pings --disk-cache-size=16777216 --media-cache-size=8388608 --js-flags=\"--max-old-space-size=64\""
+                    : "--disable-blink-features=AutomationControlled --enable-low-end-device-mode --disable-features=BackForwardCache,Translate,MediaRouter,OptimizationHints,InterestFeedContentSuggestions,LiveCaption --disable-background-networking --disk-cache-size=25165824 --media-cache-size=16777216 --js-flags=\"--max-old-space-size=96\"";
+                CoreWebView2EnvironmentOptions opts = new CoreWebView2EnvironmentOptions(extraArgs);
                 _wvEnv = await CoreWebView2Environment.CreateAsync(null, _profileDir, opts);
 
                 await _ytmWebView.EnsureCoreWebView2Async(_wvEnv);
@@ -328,15 +343,59 @@ namespace YtmLyrics.UI
                 await _lyricsWebView.EnsureCoreWebView2Async(_wvEnv);
                 ConfigureLyricsWebView(_lyricsWebView.CoreWebView2);
                 _lyricsReady = true;
-                _lyricsWebView.CoreWebView2.Navigate("http://127.0.0.1:" + _port + "/");
+                string lyricsUrl = "http://127.0.0.1:" + _port + "/" + (_isLowSpec ? "?lite=1" : "");
+                _lyricsWebView.CoreWebView2.Navigate(lyricsUrl);
 
-                await _ytmDeckB.EnsureCoreWebView2Async(_wvEnv);
-                ConfigureDeckBWebView(_ytmDeckB.CoreWebView2);
-                _deckBReady = true;
+                // Apply initial mode memory targets cleanly; Deck B is initialized lazily only when AutoMix preloads
+                ApplyModeColumns();
             }
             catch (Exception ex)
             {
                 MessageBox.Show("Failed to initialize WebView2: " + ex.Message, "Lyrica", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        private async void SetWebViewMemory(CoreWebView2 core, bool lowMemory, bool suspend)
+        {
+            if (core == null) return;
+            try
+            {
+                if (!suspend && core.IsSuspended)
+                {
+                    core.Resume();
+                }
+                core.MemoryUsageTargetLevel = lowMemory
+                    ? CoreWebView2MemoryUsageTargetLevel.Low
+                    : CoreWebView2MemoryUsageTargetLevel.Normal;
+                if (suspend && !core.IsSuspended && !core.IsDocumentPlayingAudio)
+                {
+                    await core.TrySuspendAsync();
+                }
+            }
+            catch { }
+        }
+
+        private async Task EnsureDeckBInitializedAsync()
+        {
+            if (_deckBReady || _deckBInitializing || _wvEnv == null || _ytmDeckB == null) return;
+            _deckBInitializing = true;
+            try
+            {
+                await _ytmDeckB.EnsureCoreWebView2Async(_wvEnv);
+                ConfigureDeckBWebView(_ytmDeckB.CoreWebView2);
+                _deckBReady = true;
+            }
+            catch { }
+            finally
+            {
+                _deckBInitializing = false;
+            }
+
+            if (_deckBReady && !string.IsNullOrEmpty(_pendingDeckBVideoId))
+            {
+                string nextVid = _pendingDeckBVideoId;
+                _pendingDeckBVideoId = string.Empty;
+                PreloadDeckB(nextVid);
             }
         }
 
@@ -389,6 +448,11 @@ namespace YtmLyrics.UI
                         Dictionary<string, object> d = _json.Deserialize<Dictionary<string, object>>(raw);
                         double vol = d != null && d.ContainsKey("origVol") ? Convert.ToDouble(d["origVol"]) : 1.0;
                         Dispatcher.BeginInvoke(new Action(() => PrepareDeckAHandover(vol)));
+                        return;
+                    }
+                    if (raw.Contains("\"__type\":\"automix_decka_parked\""))
+                    {
+                        Dispatcher.BeginInvoke(new Action(() => { _deckAParkedForHandover = true; }));
                         return;
                     }
                     if (raw.Contains("\"__type\":\"automix\""))
@@ -485,18 +549,57 @@ namespace YtmLyrics.UI
                     }
                     else if (tp == "deckb_tick")
                     {
+                        string vid = d.ContainsKey("videoId") ? Convert.ToString(d["videoId"]) : "";
                         double ct = d.ContainsKey("currentTime") ? Convert.ToDouble(d["currentTime"]) : 0;
+                        double dur = d.ContainsKey("durationSec") ? Convert.ToDouble(d["durationSec"]) : 0;
+                        double rate = d.ContainsKey("playbackRate") ? Convert.ToDouble(d["playbackRate"]) : 1.0;
+                        string title = d.ContainsKey("title") ? Convert.ToString(d["title"]) : "";
+                        string artist = d.ContainsKey("artist") ? Convert.ToString(d["artist"]) : "";
+                        string album = d.ContainsKey("album") ? Convert.ToString(d["album"]) : "";
+                        string art = d.ContainsKey("artworkUrl") ? Convert.ToString(d["artworkUrl"]) : "";
+
                         Dispatcher.BeginInvoke(new Action(() =>
                         {
+                            if (string.IsNullOrEmpty(_deckBReadyVideoId) || !string.Equals(vid, _deckBReadyVideoId, StringComparison.Ordinal))
+                                return;
+
                             _deckBLastTime = ct;
-                            if (_handoverTargetSec > 0 && ct >= _handoverTargetSec)
+
+                            if (_deckBPlayingOverlap && _handoverInProgress && !string.IsNullOrWhiteSpace(title) && dur > 0)
+                            {
+                                DateTime nowUtc = DateTime.UtcNow;
+                                if ((nowUtc - _lastDeckBStatePushUtc).TotalMilliseconds >= 180)
+                                {
+                                    _lastDeckBStatePushUtc = nowUtc;
+                                    _coordinator.IngestBuiltinState(new ExtensionStatePayload
+                                    {
+                                        hasTrack = true,
+                                        isPlaying = true,
+                                        title = title,
+                                        artist = artist,
+                                        album = album,
+                                        artworkUrl = art,
+                                        videoId = vid,
+                                        positionSec = ct,
+                                        durationSec = dur,
+                                        playbackRate = rate,
+                                        clientTimestampMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
+                                    });
+                                }
+                            }
+
+                            if (_handoverTargetSec > 0 && _deckAParkedForHandover && ct >= _handoverTargetSec)
                             {
                                 double vol = _handoverOrigVol;
                                 _handoverTargetSec = -1;
+                                _handoverInProgress = false;
+                                _deckAParkedForHandover = false;
                                 string jsA = string.Format(System.Globalization.CultureInfo.InvariantCulture,
-                                    "if (window.__ytmFinishHandover) window.__ytmFinishHandover({0});", vol);
-                                if (_ytmReady) _ytmWebView.CoreWebView2.ExecuteScriptAsync(jsA);
-                                if (_deckBReady) _ytmDeckB.CoreWebView2.ExecuteScriptAsync("if (window.__deckBHandoverStop) window.__deckBHandoverStop();");
+                                    "if (window.__ytmFinishHandover) window.__ytmFinishHandover({0}, {1});", vol, ct);
+                                if (_ytmReady && _ytmWebView != null && _ytmWebView.CoreWebView2 != null)
+                                    _ytmWebView.CoreWebView2.ExecuteScriptAsync(jsA);
+                                if (_deckBReady && _ytmDeckB != null && _ytmDeckB.CoreWebView2 != null)
+                                    _ytmDeckB.CoreWebView2.ExecuteScriptAsync("if (window.__deckBHandoverStop) window.__deckBHandoverStop();");
                                 _deckBPlayingOverlap = false;
                                 Task.Delay(300).ContinueWith(_ => Dispatcher.BeginInvoke(new Action(() =>
                                 {
@@ -513,14 +616,25 @@ namespace YtmLyrics.UI
 
         private void PreloadDeckB(string videoId)
         {
-            if (!_deckBReady || string.IsNullOrWhiteSpace(videoId)) return;
+            if (string.IsNullOrWhiteSpace(videoId)) return;
             if (!System.Text.RegularExpressions.Regex.IsMatch(videoId, "^[A-Za-z0-9_-]{1,32}$")) return;
-            if (_ytmDeckB == null || _ytmDeckB.CoreWebView2 == null) return;
             if (_deckBPlayingOverlap || videoId == _deckBLoadingVideoId) return;
+
+            if (!_deckBReady)
+            {
+                _pendingDeckBVideoId = videoId;
+                Task initTask = EnsureDeckBInitializedAsync();
+                return;
+            }
+            if (_ytmDeckB == null || _ytmDeckB.CoreWebView2 == null) return;
+
+            SetWebViewMemory(_ytmDeckB.CoreWebView2, false, false);
             _deckBLoadingVideoId = videoId;
             _deckBReadyVideoId = string.Empty;
             _deckBLastTime = 0;
             _handoverTargetSec = -1;
+            _handoverInProgress = false;
+            _deckAParkedForHandover = false;
             _ytmDeckB.CoreWebView2.Navigate("https://music.youtube.com/watch?v=" + Uri.EscapeDataString(videoId));
         }
 
@@ -529,6 +643,9 @@ namespace YtmLyrics.UI
             if (!_deckBReady || string.IsNullOrWhiteSpace(videoId) || _deckBReadyVideoId != videoId) return;
             _deckBPlayingOverlap = true;
             _handoverTargetSec = -1;
+            _handoverInProgress = false;
+            _deckAParkedForHandover = false;
+            SetWebViewMemory(_ytmDeckB.CoreWebView2, false, false);
             string js = string.Format(System.Globalization.CultureInfo.InvariantCulture,
                 "if (window.__deckBStart) window.__deckBStart({0}, {1}, {2});",
                 origVol, fadeSec, tempoBend ? "true" : "false");
@@ -539,7 +656,9 @@ namespace YtmLyrics.UI
         {
             if (!_ytmReady) return;
             _handoverOrigVol = origVol;
-            double target = Math.Max(0.8, _deckBLastTime + 1.15);
+            _handoverInProgress = true;
+            _deckAParkedForHandover = false;
+            double target = Math.Max(0.8, _deckBLastTime + 0.65);
             _handoverTargetSec = target;
             string js = string.Format(System.Globalization.CultureInfo.InvariantCulture,
                 "if (window.__ytmPrepareHandover) window.__ytmPrepareHandover({0});", target);
@@ -551,10 +670,25 @@ namespace YtmLyrics.UI
             _deckBPlayingOverlap = false;
             _deckBLoadingVideoId = string.Empty;
             _deckBReadyVideoId = string.Empty;
+            _pendingDeckBVideoId = string.Empty;
+            _deckBLastTime = 0;
             _handoverTargetSec = -1;
-            if (_deckBReady)
+            _handoverInProgress = false;
+            _deckAParkedForHandover = false;
+            if (_deckBReady && _ytmDeckB != null && _ytmDeckB.CoreWebView2 != null)
             {
-                try { _ytmDeckB.CoreWebView2.Navigate("about:blank"); } catch { }
+                try
+                {
+                    _ytmDeckB.CoreWebView2.Navigate("about:blank");
+                    Task.Delay(350).ContinueWith(_ => Dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        if (!_deckBPlayingOverlap && string.IsNullOrEmpty(_deckBLoadingVideoId) && _ytmDeckB != null && _ytmDeckB.CoreWebView2 != null)
+                        {
+                            SetWebViewMemory(_ytmDeckB.CoreWebView2, true, true);
+                        }
+                    })));
+                }
+                catch { }
             }
         }
 
@@ -640,6 +774,11 @@ window.addEventListener('keydown', function(e) {
             {
                 try
                 {
+                    if (action == "next" || action == "prev" || action == "seek" || action == "pause")
+                    {
+                        ResetDeckB();
+                        await _ytmWebView.CoreWebView2.ExecuteScriptAsync("if (window.__ytmCancelAutoMixForUserAction) window.__ytmCancelAutoMixForUserAction();");
+                    }
                     string safeAction = (action ?? string.Empty).Replace("'", "");
                     string js = string.Format(System.Globalization.CultureInfo.InvariantCulture,
                         "if (window.__ytmExecCommand) window.__ytmExecCommand('{0}', {1});", safeAction, value);
@@ -708,6 +847,17 @@ window.addEventListener('keydown', function(e) {
             HighlightModeButton(_btnMusicOnly, _mode == PlayerLayoutMode.MusicOnly);
             HighlightModeButton(_btnLyricsOnly, _mode == PlayerLayoutMode.LyricsOnly);
             HighlightModeButton(_btnKinetic, _mode == PlayerLayoutMode.Kinetic);
+
+            if (_ytmReady && _ytmWebView != null && _ytmWebView.CoreWebView2 != null)
+            {
+                bool ytmHidden = (_mode == PlayerLayoutMode.LyricsOnly || _mode == PlayerLayoutMode.Kinetic);
+                SetWebViewMemory(_ytmWebView.CoreWebView2, ytmHidden, false);
+            }
+            if (_lyricsReady && _lyricsWebView != null && _lyricsWebView.CoreWebView2 != null)
+            {
+                bool lyricsHidden = (_mode == PlayerLayoutMode.MusicOnly);
+                SetWebViewMemory(_lyricsWebView.CoreWebView2, lyricsHidden, lyricsHidden);
+            }
         }
 
         private void ToggleFullscreen()
@@ -886,6 +1036,10 @@ window.addEventListener('keydown', function(e) {
 
   let boundVideo = null;
   let lastPush = 0;
+  let settledVideoId = '';
+  let pendingVideoId = '';
+  let pendingSwitchAt = 0;
+  let lastPushedDur = 0;
 
   function getVideo() {
     const v = document.querySelector('video.html5-main-video') || document.querySelector('video');
@@ -938,15 +1092,36 @@ window.addEventListener('keydown', function(e) {
   }
 
   function pushState(force) {
+    if (window.__ytmHandoverOwnsDeckB) return;
     const now = performance.now();
     const v = getVideo();
     const meta = extractMeta();
     if (v && v.seeking) return;
+
+    // Guard against transient SPA mismatch where videoId/title switched before the <video> stream reset
+    if (meta.videoId && settledVideoId && meta.videoId !== settledVideoId) {
+      if (pendingVideoId !== meta.videoId) {
+        pendingVideoId = meta.videoId;
+        pendingSwitchAt = now;
+      }
+      const dur = v && isFinite(v.duration) ? v.duration : 0;
+      const cur = v && isFinite(v.currentTime) ? v.currentTime : 0;
+      const looksStaleEnd = dur > 5 && Math.abs(dur - lastPushedDur) < 0.2 && cur > Math.max(4, dur - 8);
+      if (looksStaleEnd && (now - pendingSwitchAt) < 1600) {
+        return;
+      }
+      settledVideoId = meta.videoId;
+      pendingVideoId = '';
+    } else if (meta.videoId && !settledVideoId) {
+      settledVideoId = meta.videoId;
+    }
+
     const hasTrack = !!(meta.title && v && v.readyState >= 1 && !isNaN(v.duration) && v.duration > 0);
     const isPlaying = hasTrack ? !v.paused : false;
     const minInt = isPlaying ? 220 : 900;
     if (!force && now - lastPush < minInt) return;
     lastPush = now;
+    if (hasTrack && isFinite(v.duration)) lastPushedDur = v.duration;
 
     const payload = {
       hasTrack,
@@ -958,6 +1133,7 @@ window.addEventListener('keydown', function(e) {
       videoId: meta.videoId,
       positionSec: hasTrack && isFinite(v.currentTime) ? v.currentTime : 0,
       durationSec: hasTrack && isFinite(v.duration) ? v.duration : 0,
+      playbackRate: hasTrack && isFinite(v.playbackRate) ? v.playbackRate : 1.0,
       clientTimestampMs: Date.now()
     };
     try {
@@ -966,6 +1142,10 @@ window.addEventListener('keydown', function(e) {
       }
     } catch {}
   }
+
+  window.__ytmPushNow = function() {
+    pushState(true);
+  };
 
   window.__ytmExecCommand = function(action, value) {
     const v = getVideo();
@@ -1024,6 +1204,7 @@ window.addEventListener('keydown', function(e) {
   let dualOverlapStarted = false;
   let handoverWaitingTarget = -1;
   let handoverSafetyTimer = 0;
+  let parkedSent = false;
   let lastStatusSent = '';
 
   function getVideo() {
@@ -1087,6 +1268,27 @@ window.addEventListener('keydown', function(e) {
     return { nextVideoId: '', nextTitle: '', nextArtist: '', nextArtworkUrl: '' };
   }
 
+  function extractDeckBMeta() {
+    let title = '', artist = '', album = '', artworkUrl = '';
+    const bar = document.querySelector('ytmusic-player-bar');
+    if (bar) {
+      const tEl = bar.querySelector('.title.ytmusic-player-bar');
+      if (tEl && tEl.textContent) title = tEl.textContent.trim();
+      const byEl = bar.querySelector('.byline.ytmusic-player-bar');
+      if (byEl && byEl.textContent) {
+        const parts = byEl.textContent.split(/[\u2022•]/).map(s => s.trim()).filter(Boolean);
+        if (parts.length > 0) artist = parts[0];
+        if (parts.length > 1 && !/^\d/.test(parts[1]) && !/views|plays/i.test(parts[1])) album = parts[1];
+      }
+      const img = bar.querySelector('img.image.ytmusic-player-bar');
+      if (img && img.src) artworkUrl = img.src;
+    }
+    if (artworkUrl && artworkUrl.includes('googleusercontent.com')) {
+      artworkUrl = artworkUrl.replace(/=w\d+-h\d+[^&]*/i, '=w544-h544-l90-rj');
+    }
+    return { title, artist, album, artworkUrl };
+  }
+
   function postMsg(obj) {
     try {
       if (window.chrome && window.chrome.webview) {
@@ -1096,6 +1298,8 @@ window.addEventListener('keydown', function(e) {
   }
 
   function restoreNormal(v) {
+    window.__ytmHandoverOwnsDeckB = false;
+    parkedSent = false;
     if (v) {
       try {
         v.muted = false;
@@ -1146,35 +1350,58 @@ window.addEventListener('keydown', function(e) {
 
   window.__ytmPrepareHandover = function(targetSec) {
     handoverWaitingTarget = targetSec;
+    parkedSent = false;
+    window.__ytmHandoverOwnsDeckB = true;
     clearTimeout(handoverSafetyTimer);
     handoverSafetyTimer = setTimeout(() => {
       const v = getVideo();
       restoreNormal(v);
       postMsg({ __type: 'automix_cancel_deckb' });
+      if (window.__ytmPushNow) window.__ytmPushNow();
     }, 4500);
   };
 
-  window.__ytmFinishHandover = function(targetVol) {
+  window.__ytmFinishHandover = function(targetVol, exactCt) {
     clearTimeout(handoverSafetyTimer);
     handoverWaitingTarget = -1;
+    parkedSent = false;
+    window.__ytmHandoverOwnsDeckB = false;
     const v = getVideo();
     if (!v) return;
     try {
+      if (typeof exactCt === 'number' && isFinite(exactCt) && exactCt >= 0 && Math.abs((v.currentTime || 0) - exactCt) > 0.18) {
+        v.currentTime = exactCt;
+      }
       v.muted = false;
       v.volume = 0.02;
       v.playbackRate = 1.0;
       v.preservesPitch = true;
-      v.play().catch(() => {});
+      v.play().then(() => {
+        if (window.__ytmPushNow) window.__ytmPushNow();
+      }).catch(() => {});
       const start = performance.now();
       const ramp = () => {
         const p = Math.min(1, (performance.now() - start) / 140);
         try { v.volume = Math.max(0.02, Math.min(1, targetVol * p)); } catch {}
         if (p < 1) requestAnimationFrame(ramp);
-        else restoreNormal(v);
+        else {
+          restoreNormal(v);
+          if (window.__ytmPushNow) window.__ytmPushNow();
+        }
       };
       requestAnimationFrame(ramp);
     } catch {
       restoreNormal(v);
+      if (window.__ytmPushNow) window.__ytmPushNow();
+    }
+  };
+
+  window.__ytmCancelAutoMixForUserAction = function() {
+    const v = getVideo();
+    if (phase !== 'idle') {
+      restoreNormal(v);
+      emitStatus(0, v && isFinite(v.duration) ? Math.max(0, v.duration - v.currentTime) : 0);
+      if (window.__ytmPushNow) window.__ytmPushNow();
     }
   };
 
@@ -1232,6 +1459,8 @@ window.addEventListener('keydown', function(e) {
       deckBReadyVid = '';
       if (wasFadingOut && wasDual && cfg.enabled) {
         phase = 'handover_wait';
+        window.__ytmHandoverOwnsDeckB = true;
+        parkedSent = false;
         try {
           v.muted = true;
           v.volume = 0;
@@ -1254,12 +1483,16 @@ window.addEventListener('keydown', function(e) {
     }
 
     if (phase === 'handover_wait') {
-      if (handoverWaitingTarget > 0 && v.readyState >= 2) {
+      if (handoverWaitingTarget > 0 && v.readyState >= 1) {
         try {
-          if (Math.abs(v.currentTime - handoverWaitingTarget) > 0.25) {
+          if (!v.seeking && Math.abs(v.currentTime - handoverWaitingTarget) > 0.25) {
             v.currentTime = handoverWaitingTarget;
           }
           if (!v.paused) v.pause();
+          if (!parkedSent && v.readyState >= 2 && !v.seeking && Math.abs(v.currentTime - handoverWaitingTarget) <= 0.35) {
+            parkedSent = true;
+            postMsg({ __type: 'automix_decka_parked' });
+          }
         } catch {}
       }
       emitStatus(0.95, Math.max(0, v.duration - v.currentTime));
@@ -1372,6 +1605,27 @@ window.addEventListener('keydown', function(e) {
     return document.querySelector('video.html5-main-video') || document.querySelector('video');
   }
 
+  function extractDeckBMeta() {
+    let title = '', artist = '', album = '', artworkUrl = '';
+    const bar = document.querySelector('ytmusic-player-bar');
+    if (bar) {
+      const tEl = bar.querySelector('.title.ytmusic-player-bar');
+      if (tEl && tEl.textContent) title = tEl.textContent.trim();
+      const byEl = bar.querySelector('.byline.ytmusic-player-bar');
+      if (byEl && byEl.textContent) {
+        const parts = byEl.textContent.split(/[\u2022•]/).map(s => s.trim()).filter(Boolean);
+        if (parts.length > 0) artist = parts[0];
+        if (parts.length > 1 && !/^\d/.test(parts[1]) && !/views|plays/i.test(parts[1])) album = parts[1];
+      }
+      const img = bar.querySelector('img.image.ytmusic-player-bar');
+      if (img && img.src) artworkUrl = img.src;
+    }
+    if (artworkUrl && artworkUrl.includes('googleusercontent.com')) {
+      artworkUrl = artworkUrl.replace(/=w\d+-h\d+[^&]*/i, '=w544-h544-l90-rj');
+    }
+    return { title, artist, album, artworkUrl };
+  }
+
   function postMsg(obj) {
     try {
       if (window.chrome && window.chrome.webview) {
@@ -1443,15 +1697,30 @@ window.addEventListener('keydown', function(e) {
     if (active) {
       const p = Math.min(1, (performance.now() - startPerfMs) / (fadeDurSec * 1000));
       const gain = 0.04 + 0.96 * Math.sin(p * Math.PI * 0.5);
+      let rate = 1.0;
       try {
         v.muted = false;
         v.volume = Math.min(1, targetVol * gain);
         if (useTempo) {
+          rate = 1.0 + (1 - p) * 0.032;
           v.preservesPitch = true;
-          v.playbackRate = 1.0 + (1 - p) * 0.032;
+          v.playbackRate = rate;
+        } else {
+          v.playbackRate = 1.0;
         }
       } catch {}
-      postMsg({ __type: 'deckb_tick', currentTime: v.currentTime || 0, videoId: vid });
+      const meta = extractDeckBMeta();
+      postMsg({
+        __type: 'deckb_tick',
+        currentTime: isFinite(v.currentTime) ? v.currentTime : 0,
+        durationSec: isFinite(v.duration) ? v.duration : 0,
+        playbackRate: rate,
+        title: meta.title,
+        artist: meta.artist,
+        album: meta.album,
+        artworkUrl: meta.artworkUrl,
+        videoId: vid
+      });
     }
   }, 40);
 })();

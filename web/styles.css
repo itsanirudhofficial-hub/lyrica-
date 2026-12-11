@@ -43,8 +43,8 @@ html, body {
 .blob {
   position: absolute;
   border-radius: 50%;
-  filter: blur(110px);
-  opacity: calc(0.50 + var(--audio-e) * 0.24 + var(--audio-b) * 0.16);
+  filter: blur(64px);
+  opacity: calc(0.46 + var(--audio-e) * 0.22 + var(--audio-b) * 0.14);
   transition: background 1.6s ease;
   will-change: transform, opacity;
 }
@@ -81,6 +81,27 @@ html, body {
   inset: 0;
   background: radial-gradient(circle at 50% 45%, rgba(10, 12, 18, 0.24), rgba(6, 7, 12, 0.78));
   backdrop-filter: saturate(1.35);
+}
+
+/* Lightweight rendering path for 4 GB / integrated-graphics laptops */
+body.lite-gpu .blob {
+  filter: none;
+  animation: none !important;
+  opacity: 0.34;
+  will-change: auto;
+}
+body.lite-gpu .ambient-vignette {
+  backdrop-filter: none;
+}
+body.lite-gpu *,
+body.lite-gpu *::before,
+body.lite-gpu *::after {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+body.lite-gpu .kinetic-corner-glow {
+  filter: none !important;
+  opacity: 0.28;
 }
 
 @keyframes floatA {
