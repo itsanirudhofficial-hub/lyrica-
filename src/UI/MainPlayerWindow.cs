@@ -65,10 +65,12 @@ namespace YtmLyrics.UI
         private bool _deckBReady = false;
         private bool _lyricsReady = false;
 
-        public MainPlayerWindow(SyncCoordinator coordinator, string dataDir, int port)
+        public MainPlayerWindow(SyncCoordinator coordinator, string assetRoot, string dataDir, int port)
         {
             _coordinator = coordinator;
-            _rootDir = Path.GetDirectoryName(dataDir) ?? AppDomain.CurrentDomain.BaseDirectory;
+            _rootDir = string.IsNullOrEmpty(assetRoot)
+                ? (Path.GetDirectoryName(dataDir) ?? AppDomain.CurrentDomain.BaseDirectory)
+                : assetRoot;
             _profileDir = Path.Combine(dataDir, "webview2-profile");
             _port = port;
 

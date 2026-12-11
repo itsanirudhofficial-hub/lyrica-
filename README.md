@@ -11,7 +11,7 @@ A standalone Windows desktop **YouTube Music Premium player + Apple Music–styl
    Or build directly:
    ```powershell
    powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
-   Start-Process .\bin\YtmLyrics.exe --open
+   Start-Process .\bin\Lyrica.exe --open
    ```
 2. Click **Sign In** in the top bar (or inside the embedded YouTube Music player) to sign into your **YouTube Music Premium** account once. Your session stays saved locally (`data/webview2-profile`).
 3. Switch views anytime from the top bar:

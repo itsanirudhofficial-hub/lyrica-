@@ -20,6 +20,9 @@ namespace YtmLyrics.Interop
         public const int HOTKEY_OPEN_APP = 9003;
         public const int HOTKEY_OPEN_KINETIC = 9004;
 
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        public static extern bool SetDllDirectory(string lpPathName);
+
         [DllImport("user32.dll", SetLastError = true)]
         public static extern int GetWindowLong(IntPtr hWnd, int nIndex);
 

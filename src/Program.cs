@@ -16,12 +16,6 @@ namespace YtmLyrics
     public class Program
     {
         private static Mutex _singleInstanceMutex;
-        private static SyncCoordinator _coordinator;
-        private static WebServerService _webServer;
-        private static MainPlayerWindow _mainWindow;
-        private static FloatingOverlayWindow _overlay;
-        private static NotifyIcon _trayIcon;
-        private static HwndSource _hotkeySource;
         private static int _port = 41937;
 
         [STAThread]
@@ -30,18 +24,8 @@ namespace YtmLyrics
             // Enable TLS 1.2 for LRCLIB HTTPS requests on .NET Framework 4.x
             ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12 | SecurityProtocolType.Tls11 | SecurityProtocolType.Tls;
 
-            bool openOnStart = false;
-            bool trayOnly = false;
-            bool kineticOnStart = false;
-            foreach (string a in args)
-            {
-                if (string.Equals(a, "--open", StringComparison.OrdinalIgnoreCase)) openOnStart = true;
-                if (string.Equals(a, "--tray", StringComparison.OrdinalIgnoreCase)) trayOnly = true;
-                if (string.Equals(a, "--kinetic", StringComparison.OrdinalIgnoreCase)) kineticOnStart = true;
-            }
-
             bool createdNew;
-            _singleInstanceMutex = new Mutex(true, "Global\\YtmLyrics_SingleInstance_Mutex", out createdNew);
+            _singleInstanceMutex = new Mutex(true, "Global\\Lyrica_SingleInstance_Mutex", out createdNew);
             if (!createdNew)
             {
                 try
@@ -55,11 +39,42 @@ namespace YtmLyrics
                 return;
             }
 
-            string exeDir = AppDomain.CurrentDomain.BaseDirectory;
-            string rootDir = ResolveProjectRoot(exeDir);
-            string webRoot = Path.Combine(rootDir, "web");
+            string assetRoot;
+            string dataRoot;
+            AppBootstrapper.Initialize(out assetRoot, out dataRoot);
 
-            SettingsService settingsService = new SettingsService(rootDir);
+            AppRunner.Run(args, assetRoot, dataRoot, _singleInstanceMutex);
+        }
+    }
+
+    internal static class AppRunner
+    {
+        private static SyncCoordinator _coordinator;
+        private static WebServerService _webServer;
+        private static MainPlayerWindow _mainWindow;
+        private static FloatingOverlayWindow _overlay;
+        private static NotifyIcon _trayIcon;
+        private static HwndSource _hotkeySource;
+        private static Mutex _singleInstanceMutex;
+        private static int _port = 41937;
+
+        public static void Run(string[] args, string assetRoot, string dataRoot, Mutex singleInstanceMutex)
+        {
+            _singleInstanceMutex = singleInstanceMutex;
+
+            bool openOnStart = false;
+            bool trayOnly = false;
+            bool kineticOnStart = false;
+            foreach (string a in args)
+            {
+                if (string.Equals(a, "--open", StringComparison.OrdinalIgnoreCase)) openOnStart = true;
+                if (string.Equals(a, "--tray", StringComparison.OrdinalIgnoreCase)) trayOnly = true;
+                if (string.Equals(a, "--kinetic", StringComparison.OrdinalIgnoreCase)) kineticOnStart = true;
+            }
+
+            string webRoot = Path.Combine(assetRoot, "web");
+
+            SettingsService settingsService = new SettingsService(dataRoot);
             _port = settingsService.Settings.Port;
 
             GsmtcService gsmtc = new GsmtcService();
@@ -77,7 +92,7 @@ namespace YtmLyrics
                 _webServer.Start();
                 _coordinator.Start();
 
-                _mainWindow = new MainPlayerWindow(_coordinator, settingsService.DataDir, _port);
+                _mainWindow = new MainPlayerWindow(_coordinator, assetRoot, settingsService.DataDir, _port);
                 _coordinator.OpenFullAppRequested += () => OpenMainPlayer(PlayerLayoutMode.Split);
                 _coordinator.OpenKineticRequested += () => OpenMainPlayer(PlayerLayoutMode.Kinetic);
 
@@ -87,7 +102,7 @@ namespace YtmLyrics
                     _overlay.Show();
                 }
 
-                SetupTrayIcon(app, rootDir);
+                SetupTrayIcon(app, assetRoot);
                 RegisterGlobalHotkeys();
 
                 if (kineticOnStart)
@@ -108,20 +123,12 @@ namespace YtmLyrics
             app.Run();
         }
 
-        private static string ResolveProjectRoot(string exeDir)
-        {
-            DirectoryInfo dir = new DirectoryInfo(exeDir);
-            if (Directory.Exists(Path.Combine(dir.FullName, "web"))) return dir.FullName;
-            if (dir.Parent != null && Directory.Exists(Path.Combine(dir.Parent.FullName, "web"))) return dir.Parent.FullName;
-            return dir.FullName;
-        }
-
-        private static void SetupTrayIcon(Application app, string rootDir)
+        private static void SetupTrayIcon(Application app, string assetRoot)
         {
             _trayIcon = new NotifyIcon
             {
                 Text = "Lyrica — YouTube Music & Synced Lyrics",
-                Icon = CreateTrayIcon(rootDir),
+                Icon = CreateTrayIcon(assetRoot),
                 Visible = true
             };
 
@@ -159,11 +166,11 @@ namespace YtmLyrics
             _trayIcon.DoubleClick += (s, e) => OpenMainPlayer(PlayerLayoutMode.Split);
         }
 
-        private static Icon CreateTrayIcon(string rootDir)
+        private static Icon CreateTrayIcon(string assetRoot)
         {
             try
             {
-                string icoPath = Path.Combine(rootDir, "assets", "app-icon.ico");
+                string icoPath = Path.Combine(assetRoot, "assets", "app-icon.ico");
                 if (File.Exists(icoPath))
                 {
                     return new Icon(icoPath, 32, 32);
@@ -192,7 +199,7 @@ namespace YtmLyrics
 
         private static void RegisterGlobalHotkeys()
         {
-            HwndSourceParameters p = new HwndSourceParameters("YtmLyricsHotkeySink")
+            HwndSourceParameters p = new HwndSourceParameters("LyricaHotkeySink")
             {
                 Width = 0,
                 Height = 0,

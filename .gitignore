@@ -6,8 +6,9 @@ data/
 *.db-wal
 *.db-shm
 
-# Build outputs (auto-compiled on first run via launch.bat or build.bat)
+# Build & distribution outputs (auto-compiled on first run via launch.bat or build.bat)
 bin/
+dist/
 obj/
 *.exe
 *.pdb
