@@ -8,7 +8,7 @@ namespace YtmLyrics.Services
     internal static class AppBootstrapper
     {
         private const string ResourcePrefix = "res:";
-        private const string AppVersionFolder = "1.0.0";
+        private const string AppVersionFolder = "1.0.1";
 
         /// <summary>
         /// Resolves asset/data directories and extracts embedded WebView2 DLLs and web/icon

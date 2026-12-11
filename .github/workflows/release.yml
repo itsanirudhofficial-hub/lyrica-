@@ -1,0 +1,38 @@
+name: Build and Publish Lyrica Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build standalone Lyrica.exe
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
+
+      - name: Upload Lyrica.exe to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: powershell
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $notes = @"
+          ## Lyrica $tag (Standalone Windows x64)
+
+          Download **Lyrica.exe** below and double-click to run — no source code or extra setup required.
+
+          ### Highlights
+          - 4 GB / integrated-GPU optimization (`--lowspec` & auto-detected low-RAM mode, lazy AutoMix Deck B, hidden-view WebView2 suspension)
+          - Fixed mixed-song dock timer sync during Dual-Deck AutoMix handover
+          - Custom Win32 app icon, Kinetic & Constellation lyric stages, CoreAudio edge lighting, and Floating Mini Overlay
+          "@
+          gh release create $tag .\dist\Lyrica.exe --title "Lyrica $tag — Windows x64 Standalone" --notes $notes
